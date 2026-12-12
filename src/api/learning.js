@@ -9,6 +9,9 @@ async function graphRequest(path, signal) {
 export const getGraphTags = signal => graphRequest('tags', signal);
 export const getTagGraph = ({ tag, q, page = 1, signal }) => graphRequest(`graph?${new URLSearchParams({ tag, q: q || '', page, page_size: 60 })}`, signal);
 
+export const getConcepts = ({ q = '', page = 1, signal } = {}) => graphRequest(`concepts?${new URLSearchParams({ q, page, page_size: 120 })}`, signal);
+export const getConcept = ({ id, q = '', page = 1, signal }) => graphRequest(`concepts/${encodeURIComponent(id)}?${new URLSearchParams({ q, page, page_size: 20 })}`, signal);
+
 const cleanParams = (params = {}) =>
   Object.fromEntries(
     Object.entries(params).filter(

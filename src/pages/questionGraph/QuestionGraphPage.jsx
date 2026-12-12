@@ -5,11 +5,11 @@ import { Alert, Badge, Button, Card, Col, Form, Row, Spinner } from 'react-boots
 import { getQuestionGraph } from '../../api/learning.js';
 import styles from './QuestionGraphPage.module.css';
 
-const EDGE_TYPES = ['PREREQUISITE', 'NEXT_LEVEL', 'SIMILAR'];
+const EDGE_TYPES = ['PREREQUISITE', 'RELATED', 'SIMILAR'];
 
 const EDGE_TEXT = {
   PREREQUISITE: '前置依赖',
-  NEXT_LEVEL: '进阶路径',
+  RELATED: '内容相关',
   SIMILAR: '同类扩展',
 };
 
@@ -66,7 +66,7 @@ export default function QuestionGraphPage() {
   const [selectedNodeId, setSelectedNodeId] = useState('');
   const [typeEnabled, setTypeEnabled] = useState({
     PREREQUISITE: true,
-    NEXT_LEVEL: true,
+    RELATED: true,
     SIMILAR: true,
   });
   const [graph, setGraph] = useState({
@@ -166,8 +166,8 @@ export default function QuestionGraphPage() {
 
   const selectedEdgeStats = useMemo(() => {
     const stats = {
-      in: { PREREQUISITE: 0, NEXT_LEVEL: 0, SIMILAR: 0 },
-      out: { PREREQUISITE: 0, NEXT_LEVEL: 0, SIMILAR: 0 },
+      in: { PREREQUISITE: 0, RELATED: 0, SIMILAR: 0 },
+      out: { PREREQUISITE: 0, RELATED: 0, SIMILAR: 0 },
     };
     const sid = String(selectedNodeId);
     if (!sid) return stats;
@@ -187,8 +187,8 @@ export default function QuestionGraphPage() {
     <div className={styles.page}>
       <div className={styles.header}>
         <div>
-          <h2 className={styles.title}>学习图谱</h2>
-          <div className={styles.subtitle}>{graph.nodes.find(node => String(node.question_pk) === String(id))?.title || '查看当前题目的关联学习路径'}</div>
+          <h2 className={styles.title}>题目关联图</h2>
+          <div className={styles.subtitle}>{graph.nodes.find(node => String(node.question_pk) === String(id))?.title || '查看当前题目的显式关联'}</div>
         </div>
         <div className={styles.headerActions}>
           <Button variant="outline-secondary" onClick={() => navigate(-1)}>
@@ -332,7 +332,7 @@ export default function QuestionGraphPage() {
           </Card>
 
           <Card>
-            <Card.Header>关系树</Card.Header>
+            <Card.Header>关联展开</Card.Header>
             <Card.Body className={styles.treeCardBody}>
               <TreePanel
                 tree={graph.tree}
