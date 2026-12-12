@@ -1,5 +1,5 @@
 ﻿import { Outlet, useParams } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { getUserId } from '../../api/user.js';
 import { Container, Button, Modal } from 'react-bootstrap';
 import { getProblem as getProblemApi } from '../../api/getproblem.js';
@@ -9,7 +9,8 @@ import styles from './update.module.css';
 
 export default function Updatebase() {
   const params = useParams();
-  const [isonly, setIsonly] = useState(false);
+  const isonly = Boolean(params.id);
+  const [unclassified, setUnclassified] = useState(false);
   const [problem, setProblem] = useState([]);
   const [pageIdx, setPageIdx] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -30,16 +31,17 @@ export default function Updatebase() {
   const handleDeleteSuccessClose = () => setDeleteSuccessShow(false);
   const handleDeleteSuccessShow = () => setDeleteSuccessShow(true);
 
-  const getProblem = async () => {
+  const getProblem = useCallback(async (signal) => {
     const data = await getProblemApi({
       pageIdx,
-      pageSize,
+      pageSize, unclassified, signal,
     });
+    if (signal?.aborted) return;
     setProblem(data.result || []);
-    setPageIdx(data.pageIdx || 1);
+
     setPageSize(data.pageSize || 10);
     setTotalCnt(data.totalCnt || 0);
-  };
+  }, [pageIdx,pageSize,unclassified]);
 
   const handledelete = async (id) => {
     const response = await deleteProblem(id, uuid);
@@ -52,15 +54,11 @@ export default function Updatebase() {
   };
 
   useEffect(() => {
-    if (Object.keys(params).length > 0) {
-      setIsonly(true);
-    }
-    getProblem();
-  }, [params]);
-
-  useEffect(() => {
-    getProblem();
-  }, [pageIdx]);
+    if (isonly) return;
+    const abort = new AbortController();
+    getProblem(abort.signal).catch(e => { if (!abort.signal.aborted) console.error(e); });
+    return () => abort.abort();
+  }, [isonly,getProblem]);
 
   const deleteModal = (
     <Modal show={show} onHide={handleClose}>
@@ -95,11 +93,12 @@ export default function Updatebase() {
 
   const layout = (
     <Container className={styles.container}>
-      <h2>更新题目</h2>
+      <h2>题目管理</h2>
+      <label className="mb-3"><input type="checkbox" checked={unclassified} onChange={e => {setPageIdx(1);setUnclassified(e.target.checked);}} /> 仅看未归类题目</label> · 共 {totalCnt} 题
       {problem.map((item, i) => (
         <div key={i} className={styles.problemBox}>
-          <div className={styles.problemTitle}>Problem {item.question_id}</div>
-          <p>{item.content}</p>
+          <div className={styles.problemTitle}>{item.question_id} · {item.title}</div>
+          <p>{item.manual_concepts ? '人工指定' : '按标签归类'} · {item.tags || '无标签'}</p>
           <a
             href={`/admin/updateproblem/${item.id}`}
             style={{ marginRight: '10px' }}

@@ -1,6 +1,7 @@
 ﻿import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { ConfigProvider } from 'antd';
 import SiteProvider from './site/SiteProvider.jsx';
+import CatalogAdmin from './pages/admin/CatalogAdmin.jsx';
 import KnowledgeGraphPage from './pages/knowledgeGraph/KnowledgeGraphPage.jsx';
 import useSiteSettings from './site/useSiteSettings.js';
 import zhCN from 'antd/locale/zh_CN';
@@ -76,6 +77,7 @@ function AppRoutes() {
               </ProtectedRoute>
             }
           >
+            <Route path="catalog" element={<CatalogAdmin />} />
             <Route
               path="addproblem"
               element={

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Tabs, message } from 'antd';
 import {
   ApartmentOutlined,
@@ -14,7 +14,7 @@ import MDEditor from '@uiw/react-md-editor';
 import { FaLightbulb, FaTags } from 'react-icons/fa';
 import { EmptyState, ErrorState, LoadingState } from '../../components/feedback/AsyncState.jsx';
 import { getProblemById } from '../../api/getproblem';
-import { getProblemRecommendations } from '../../api/learning.js';
+import { getQuestionKnowledge, getProblemRecommendations } from '../../api/learning.js';
 import useCurrentUserUuid from '../../hooks/useCurrentUserUuid.js';
 import useMyProblemStatuses from '../../hooks/useMyProblemStatuses.js';
 import { getUserId, isLoggedIn } from '../../api/user';
@@ -27,6 +27,16 @@ const CodeEditor = lazy(() => import('../../components/codeEditor/CodeEditor.jsx
 function ProblemPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [knowledge,setKnowledge] = useState(null);
+  useEffect(() => {
+    const abort = new AbortController();
+    setKnowledge(null);
+    getQuestionKnowledge(id,abort.signal).then(rows => {
+      if (!abort.signal.aborted) setKnowledge(rows);
+    }).catch(() => { if (!abort.signal.aborted) setKnowledge(false); });
+    return () => abort.abort();
+  }, [id]);
   const [question, setQuestion] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,7 +46,7 @@ function ProblemPage() {
   const statuses = useMyProblemStatuses([question?.id]);
   const solveStatus = statuses[question?.id] || 'unknown';
 
-  const fetchQuestion = async () => {
+  const fetchQuestion = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -48,13 +58,13 @@ function ProblemPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     if (id) {
       void fetchQuestion();
     }
-  }, [id]);
+  }, [id,fetchQuestion]);
 
   useEffect(() => {
     const fetchRecommendations = async () => {
@@ -101,7 +111,8 @@ function ProblemPage() {
   };
 
   const handleExit = () => {
-    navigate('/problem');
+    if (location.state?.fromMap) navigate(-1);
+    else navigate('/problem');
   };
 
   const handleViewSubmissions = () => {
@@ -109,16 +120,12 @@ function ProblemPage() {
   };
 
   const handleViewGraph = () => {
-    navigate(`/problem/${question.id}/graph`);
+    setActiveTab('description');
+    requestAnimationFrame(() => document.getElementById('knowledge')?.scrollIntoView({block:'center'}));
   };
-
-  const parseTags = (tagsString) => {
-    if (!tagsString) return [];
-    return String(tagsString)
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean);
-  };
+  useEffect(() => {
+    if (location.hash === '#knowledge' && !loading) handleViewGraph();
+  }, [location.hash, loading]);
 
   const getDifficultyClass = (diff) => {
     if (diff === '简单') return styles.easy;
@@ -252,7 +259,7 @@ function ProblemPage() {
               className={`${styles.btn} ${styles['btn-outline']}`}
               onClick={handleViewGraph}
             >
-              <ApartmentOutlined /> 学习图谱
+              <ApartmentOutlined /> 知识地图
             </button>
             <button
               className={`${styles.btn} ${styles['btn-primary']}`}
@@ -299,18 +306,14 @@ function ProblemPage() {
                 <div className={styles['problem-sidebar']}>
                   <div className={styles['sidebar-card']}>
                     <div className={styles['sidebar-title']}>
-                      <FaTags color="#51624f" /> 标签
+                      <FaTags color="#51624f" /> 知识点
                     </div>
-                    <div className={styles['tag-list']}>
-                      {parseTags(question.tags).length > 0 ? (
-                        parseTags(question.tags).map((tag, index) => (
-                          <a href={`/graph?tag=${encodeURIComponent(tag)}`} key={index} className={styles.tag}>
-                            {tag}
-                          </a>
-                        ))
-                      ) : (
-                        <span className="text-secondary small">暂无标签</span>
-                      )}
+                    <div id="knowledge" className={styles['tag-list']}>
+                      {knowledge === null ? '加载中…' : knowledge === false ? '知识点暂不可用' :
+                        knowledge.length ? knowledge.map(n => (
+                          <Link key={n.id} to={'/graph?concept=' + encodeURIComponent(n.key)} className={styles.tag}>{n.name}</Link>
+                        )) : '暂未归类'}
+                      <Link to="/graph">全部分类</Link>
                     </div>
                   </div>
 

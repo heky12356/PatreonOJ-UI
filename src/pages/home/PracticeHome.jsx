@@ -49,8 +49,8 @@ export default function PracticeHome({ totalProblems, latestProblems, topics, ho
         </section>
 
         <section className={styles.panel} aria-labelledby="home-topics-heading">
-          <div className={styles.panelHeading}><h2 id="home-topics-heading">按知识点练习</h2><Link to="/graph">知识图谱</Link></div>
-          <div className={styles.topicLinks}>{topics.slice(0, 12).map(topic => <Link key={topic.name} to={`/graph?tag=${encodeURIComponent(topic.name)}`}><span>{topic.name}</span><small>{topic.question_count}</small></Link>)}</div>
+          <div className={styles.panelHeading}><h2 id="home-topics-heading">按知识点练习</h2><Link to="/graph">知识地图</Link></div>
+          <div className={styles.topicLinks}>{topics.slice(0, 12).map(topic => <Link key={topic.name} to={`/graph?concept=${encodeURIComponent(topic.key)}`}><span>{topic.name}</span><small>{topic.question_count}</small></Link>)}</div>
           {!topics.length && <p className={styles.empty}>{loading ? '正在读取知识点…' : '暂无已发布题目的知识点。'}</p>}
         </section>
       </div>
@@ -69,12 +69,12 @@ export default function PracticeHome({ totalProblems, latestProblems, topics, ho
           <div className={styles.panelHeading}><h2 id="home-shortcuts-heading">常用入口</h2></div>
           <nav className={styles.shortcutLinks} aria-label="常用入口">
             <Link to="/problem">题库<span>{totalProblems == null ? '—' : `${totalProblems} 题`}</span></Link>
-            <Link to="/graph">知识图谱<span>按知识点浏览</span></Link>
+            <Link to="/graph">知识地图<span>按知识点浏览</span></Link>
             {user ? <><Link to={`/users/${user.uuid}`}>我的主页<span>{user.username}</span></Link><Link to="/profile/submissions">我的提交<span>查看评测记录</span></Link></> : <Link to="/login">登录<span>查看做题记录</span></Link>}
           </nav>
         </section>
         {campus}
-        <section className={`${styles.panel} ${styles.help}`}><h2>使用说明</h2><p>自测使用样例或自定义输入。完成代码后，请正式提交获取评测结果。</p><Link to="/graph">知识图谱按标签查看关联题目</Link></section>
+        <section className={`${styles.panel} ${styles.help}`}><h2>使用说明</h2><p>自测使用样例或自定义输入。完成代码后，请正式提交获取评测结果。</p><Link to="/graph">在知识地图中按分类选题</Link></section>
       </aside>
     </div>
     <footer className={styles.footer}>程序设计实验平台</footer>

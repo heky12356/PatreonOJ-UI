@@ -3,7 +3,7 @@ import { Col, Container, Row } from 'react-bootstrap';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FaPlus, FaSearch } from 'react-icons/fa';
 import { getProblem } from '../../api/getproblem';
-import { getGraphTags } from '../../api/learning.js';
+import { getGlobalMap } from '../../api/learning.js';
 import useMyProblemStatuses from '../../hooks/useMyProblemStatuses.js';
 import { hasPermission, isLoggedIn } from '../../api/user.js';
 
@@ -62,7 +62,7 @@ export default function QuestionBank() {
   useEffect(() => { setSearchTerm(currentQuery); }, [currentQuery]);
   useEffect(() => {
     const abort = new AbortController();
-    getGraphTags(abort.signal).then(setTags).catch(error => { if (error.name !== 'AbortError') setTagsError(true); }).finally(() => { if (!abort.signal.aborted) setTagsLoading(false); });
+    getGlobalMap(abort.signal).then(map => setTags(map.nodes)).catch(error => { if (error.name !== 'AbortError') setTagsError(true); }).finally(() => { if (!abort.signal.aborted) setTagsLoading(false); });
     return () => abort.abort();
   }, []);
   useEffect(() => {
@@ -266,14 +266,14 @@ export default function QuestionBank() {
             </div>
 
             <div className={styles.card}>
-              <label htmlFor="tag-filter" className="d-block mb-2 text-secondary small">标签筛选</label>
+              <label htmlFor="tag-filter" className="d-block mb-2 text-secondary small">知识点筛选</label>
               <select id="tag-filter" className={styles.filterSelect} value={tag} disabled={tagsLoading} onChange={event => updateFilter('tag', event.target.value)}>
-                <option value="">{tagsLoading ? '正在读取标签…' : '全部标签'}</option>
+                <option value="">{tagsLoading ? '正在读取知识点…' : '全部知识点'}</option>
                 {tag && !tags.some(item => item.name === tag) && <option value={tag}>{tag}</option>}
                 {tags.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
               </select>
-              {tagsError && <p className={styles.filterHint}>标签列表暂不可用，请刷新重试。</p>}
-              {tag && <Link className={styles.filterGraphLink} to={`/graph?tag=${encodeURIComponent(tag)}`}>查看该标签图谱</Link>}
+              {tagsError && <p className={styles.filterHint}>知识点列表暂不可用，请刷新重试。</p>}
+              {tag && <Link className={styles.filterGraphLink} to={`/graph?tag=${encodeURIComponent(tag)}`}>查看知识地图</Link>}
             </div>
 
             {hasPermission('admin') ? (

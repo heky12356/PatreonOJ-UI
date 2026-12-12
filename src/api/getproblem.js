@@ -84,13 +84,13 @@ const normalizeDetailResp = (payload) => {
   return { ...body, data: body };
 };
 
-export async function getProblem({ q, pageIdx, pageSize, difficult, tag, signal } = {}) {
+export async function getProblem({ q, pageIdx, pageSize, difficult, tag, unclassified, signal } = {}) {
   const params = {
     q,
     pageIdx,
     pageSize,
     difficult,
-    tag,
+    tag, unclassified,
   };
 
   if (isLoggedIn()) {

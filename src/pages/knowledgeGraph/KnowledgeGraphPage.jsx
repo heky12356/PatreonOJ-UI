@@ -1,102 +1,175 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Form, Spinner } from 'react-bootstrap';
-import GraphCanvas from '../../components/graph/GraphCanvas.jsx';
-import { getConcepts, getConcept } from '../../api/learning.js';
+import { getGlobalMap, getBranchQuestions } from '../../api/learning.js';
+import useCurrentUserUuid from '../../hooks/useCurrentUserUuid.js';
+import { catalog, validPage } from './catalog.js';
+import ConceptNetwork from './ConceptNetwork.jsx';
 import './KnowledgeGraphPage.css';
 
-const types = { PREREQUISITE: '先修', BROADER: '上位', PART_OF: '组成', RELATED: '相关' };
-const reviewText = status => ({ approved: '已审核', rejected: '已拒绝', pending: '待审核' }[status] || '待审核');
-const originText = source => ({ manual: '人工', auto: '推断', tag: '标签导入' }[source] || '历史');
-
 export default function KnowledgeGraphPage() {
-  const [params, setParams] = useSearchParams();
-  const id = params.get('concept') || '';
-  const query = params.get('q') || '';
-  const page = Math.max(1, parseInt(params.get('page'), 10) || 1);
-  const legacyTag = params.get('tag') || '';
-  const [catalog, setCatalog] = useState({ items: [], total: 0 });
-  const [catalogPage, setCatalogPage] = useState(1);
-  const [search, setSearch] = useState(legacyTag);
-  const [problemSearch, setProblemSearch] = useState(query);
-  const [catalogError, setCatalogError] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [refresh, setRefresh] = useState(0);
-  const [detail, setDetail] = useState(null);
-  const [enabled, setEnabled] = useState(Object.keys(types));
-  const [showInferred, setShowInferred] = useState(true);
-  const [view, setView] = useState('graph');
+  const user = useCurrentUserUuid();
+  return <PracticeMap key={user} />;
+}
 
+function progress(node, total = node.question_count) {
+  return node.solved_count == null ? total + ' 题' : node.solved_count + ' / ' + total;
+}
+
+function PracticeMap() {
+  const [params,setParams] = useSearchParams();
+  const [map,setMap] = useState(null);
+  const [error,setError] = useState('');
+  const [retry,setRetry] = useState(0);
+  const [opened,setOpened] = useState({});
+  const tree = useMemo(() => catalog(map),[map]);
+  const network = params.get('view') === 'graph';
+  function changeView(graph) {
+    const next = new URLSearchParams(params);
+    if (graph) next.set('view','graph'); else next.delete('view');
+    setParams(next,{replace:true});
+  }
+  const key = params.get('concept');
+  const tag = !key && params.get('tag');
+  const node = tree.nodes.find(n => n.key === key);
+  const legacy = tag && tree.resolveTag(tag);
+  const path = tree.pathTo(node?.id,(params.get('path') || '').split('.').map(Number));
+  const pathKey = path.join('.');
+  const logged = map?.solved_count != null;
+  const page = Math.min(100000, Math.max(1,parseInt(params.get('page'),10) || 1));
+  const difficulty = params.get('difficulty') || '';
+  const status = logged ? params.get('status') || 'all' : 'all';
   useEffect(() => {
     const abort = new AbortController();
-    const timer = setTimeout(() => {
-      setCatalogLoading(true); setCatalogError('');
-      getConcepts({ q: search, page: catalogPage, signal: abort.signal })
-        .then(setCatalog).catch(e => { if (e.name !== 'AbortError') setCatalogError(e.message); })
-        .finally(() => { if (!abort.signal.aborted) setCatalogLoading(false); });
-    }, 180);
-    return () => { clearTimeout(timer); abort.abort(); };
-  }, [search, catalogPage, refresh]);
-  useEffect(() => {
-    if (!id && catalog.items.length) setParams({ concept: String(catalog.items[0].id) }, { replace: true });
-  }, [id, catalog, setParams]);
-  useEffect(() => { setProblemSearch(query); }, [query]);
-  useEffect(() => {
-    const abort = new AbortController();
-    setDetail(null); setError('');
-    if (!id) { setLoading(false); return () => abort.abort(); }
-    setLoading(true);
-    getConcept({ id, q: query, page, signal: abort.signal })
-      .then(setDetail).catch(e => { if (e.name !== 'AbortError') setError(e.message); })
-      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    setError('');
+    getGlobalMap(abort.signal).then(data => {if (!abort.signal.aborted) setMap(data);})
+      .catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
-  }, [id, query, page, refresh]);
-
-  const navigateConcept = useCallback(nextId => setParams({ concept: String(nextId) }), [setParams]);
-  const nodes = useMemo(() => detail?.nodes || [], [detail]);
-  const edges = useMemo(() => (detail?.edges || []).filter(e => enabled.includes(e.edge_type) && e.review_status !== 'rejected' && (showInferred || (e.source === 'manual' && e.review_status === 'approved'))), [detail, enabled, showInferred]);
-  const concept = detail?.concept;
-  const names = useMemo(() => new Map(nodes.map(n => [n.id, n.name])), [nodes]);
-  const updatePage = next => setParams({ concept: id, ...(query ? { q: query } : {}), page: String(next) });
-
+  },[retry]);
+  useEffect(() => {
+    if (!legacy) return;
+    const next = new URLSearchParams(params);
+    next.delete('tag'); next.set('concept',legacy.key);
+    setParams(next,{replace:true});
+  },[legacy,params,setParams]);
+  useEffect(() => {
+    setOpened(old => {
+      const next = {...old};
+      const ids = pathKey.split('.');
+      for (let i=1;i<ids.length;i++) next[ids.slice(0,i).join('.')] = true;
+      return next;
+    });
+  },[pathKey]);
+  function select(ids) {
+    const view = network ? {view:'graph'} : {};
+    if (!ids.length) { setParams(view); return; }
+    if (ids.join('.') === pathKey) return;
+    setParams({...view,concept:tree.byId.get(ids.at(-1)).key,path:ids.join('.'),page:'1'});
+  }
+  function render(id,prev = []) {
+    if (prev.includes(id)) return null;
+    const ids = [...prev,id], token = ids.join('.');
+    const n = tree.byId.get(id), children = tree.children.get(id);
+    return <li key={id}>
+      <div className={token === pathKey ? 'km-active' : ''}>
+        {children.length ? <button className="km-arrow" aria-label={'展开或收起' + n.name} aria-expanded={!!opened[token]}
+          onClick={() => setOpened(old => ({...old,[token]:!old[token]}))}>{opened[token] ? '▾' : '▸'}</button> : <span className="km-arrow" />}
+        <button className="km-name" onClick={() => select(ids)}>{n.name}<small>{progress(n)}</small></button>
+      </div>
+      {opened[token] && <ul>{children.map(c => render(c,ids))}</ul>}
+    </li>;
+  }
   return <main className="knowledge-page">
-    <header className="knowledge-heading"><h1>知识图谱</h1><span>探索概念关系与练习内容</span></header>
-    <div className="knowledge-workspace">
-      <aside className="knowledge-topics" aria-labelledby="knowledge-topics-heading">
-        <div className="knowledge-topic-heading"><h2 id="knowledge-topics-heading">知识概念</h2><span>{catalog.total}</span></div>
-        <div className="knowledge-topic-search"><Form.Control aria-label="搜索概念或别名" placeholder="搜索概念或别名" value={search} onChange={e => { setSearch(e.target.value); setCatalogPage(1); }} /></div>
-        {catalogError && <Alert variant="danger">{catalogError}</Alert>}
-        {catalogLoading ? <div className="knowledge-topic-loading"><Spinner size="sm" /> 读取中…</div> : <nav className="knowledge-tag-list" aria-label="选择知识概念">{catalog.items.map(item => <button type="button" key={item.id} aria-pressed={id === String(item.id)} className={id === String(item.id) ? 'selected' : ''} onClick={() => navigateConcept(item.id)}><span>{item.name}</span><small>{item.question_count}</small></button>)}</nav>}
-        {!catalogLoading && catalog.items.length === 0 && <p className="knowledge-no-topics">没有匹配的概念。</p>}
-        {catalog.total > 120 && <div className="knowledge-catalog-pages"><button disabled={catalogPage <= 1} onClick={() => setCatalogPage(p => p - 1)}>上一页</button><span>{catalogPage}</span><button disabled={catalogPage * 120 >= catalog.total} onClick={() => setCatalogPage(p => p + 1)}>下一页</button></div>}
-      </aside>
-      <section className="knowledge-content" aria-label="概念关系与练习">
-        <div className="knowledge-toolbar"><div><h2>{concept?.name || '知识概念'}</h2><p>{detail ? `${detail.total_questions} 道练习 · ${nodes.length} 个概念 · ${edges.length} 条关系` : '选择概念查看详情'}</p></div><Button variant="outline-secondary" onClick={() => setRefresh(v => v + 1)} disabled={loading}>刷新</Button></div>
-        {error && <Alert variant="danger">{error}</Alert>}
-        {detail?.truncated && <Alert variant="info">概念关系较多，当前展示部分直接关系。</Alert>}
-        <div className="knowledge-controls">
-          <div className="knowledge-type-filters">{Object.entries(types).map(([type, label]) => <Form.Check inline key={type} id={`concept-type-${type}`} label={label} checked={enabled.includes(type)} onChange={e => setEnabled(old => e.target.checked ? [...old, type] : old.filter(t => t !== type))} />)}<Form.Check inline id="concept-inferred" label="显示待审核与推断关系" checked={showInferred} onChange={e => setShowInferred(e.target.checked)} /></div>
-          <div className="knowledge-view-switch"><button type="button" aria-pressed={view === 'graph'} onClick={() => setView('graph')}>概念关系</button><button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>覆盖题目</button></div>
-        </div>
-        {loading ? <div className="knowledge-loading"><Spinner size="sm" /> 正在读取概念…</div> : detail && <>
-          <div className="knowledge-layout">
-            <section className={view === 'graph' ? 'knowledge-board' : 'knowledge-practice'} aria-label={view === 'graph' ? '概念关系图' : '概念练习题目'}>
-              {view === 'graph' ? <GraphCanvas nodes={nodes} edges={edges} rootId={id} selectedId={id} onSelect={navigateConcept} nodeKind="concept" /> : <>
-                <form className="knowledge-practice-search" onSubmit={e => { e.preventDefault(); setParams({ concept: id, ...(problemSearch.trim() ? { q: problemSearch.trim() } : {}) }); }}><Form.Control aria-label="筛选覆盖题目" placeholder="题号或标题" value={problemSearch} maxLength={200} onChange={e => setProblemSearch(e.target.value)} /><Button type="submit" variant="outline-secondary">筛选</Button></form>
-                <div className="knowledge-practice-list">{detail.questions.map(q => <Link key={q.question_pk} to={`/problem/${q.question_pk}`}><small>{q.business_id} · {q.difficulty}</small><strong>{q.title}</strong><span>{originText(q.source)} · {reviewText(q.review_status)} · 权重 {q.weight} · 置信度 {Math.round(q.confidence * 100)}%</span></Link>)}</div>
-                {detail.questions.length === 0 && <p className="knowledge-empty">没有匹配的已发布练习。</p>}
-                {detail.total_questions > detail.page_size && <nav className="knowledge-pagination" aria-label="覆盖题目分页"><Button variant="outline-secondary" disabled={page <= 1} onClick={() => updatePage(page - 1)}>上一页</Button><span>第 {page} / {Math.ceil(detail.total_questions / detail.page_size)} 页</span><Button variant="outline-secondary" disabled={page * detail.page_size >= detail.total_questions} onClick={() => updatePage(page + 1)}>下一页</Button></nav>}
-              </>}
-            </section>
-            <aside className="knowledge-detail"><h3>概念详情 · {reviewText(concept.review_status)}</h3><h2>{concept.name}</h2><p>{concept.definition || '概念定义待补充。'}</p><dl><div><dt>别名</dt><dd>{detail.aliases.filter(a => a !== concept.name.toLowerCase()).join('、') || '—'}</dd></div><div><dt>练习</dt><dd><button type="button" className="knowledge-text-button" onClick={() => setView('list')}>{detail.total_questions} 道覆盖题目</button></dd></div></dl>
-              <div className="knowledge-mastery"><h3>我的学习记录</h3>{detail.state ? <><strong>掌握度 {Math.round(detail.state.mastery * 100)}%</strong><p>{detail.state.attempts} 次提交 · {detail.state.wrong_attempts} 次 WA · {detail.state.solved_count} 道已解</p><small>最近尝试：{new Date(detail.state.last_attempt_at).toLocaleString('zh-CN')}</small></> : <p className="knowledge-muted">暂无个人学习证据，完成练习后生成记录。</p>}</div>
-            </aside>
-          </div>
-          <div className="knowledge-relations"><h3>直接关系</h3><p className="knowledge-muted">实线表示人工审核关系，虚线表示待审核或推断关系；箭头由先修指向后续、由具体指向上位、由部分指向整体。</p>{edges.length === 0 ? <p className="knowledge-muted">暂无概念关系，仍可查看覆盖题目。</p> : <ul>{edges.map(e => <li key={e.id}><button type="button" onClick={() => navigateConcept(e.from_concept_id)}>{names.get(e.from_concept_id)}</button><span>{types[e.edge_type]}{e.edge_type === 'RELATED' ? ' ↔ ' : ' → '}</span><button type="button" onClick={() => navigateConcept(e.to_concept_id)}>{names.get(e.to_concept_id)}</button><small>{originText(e.source)} · {reviewText(e.review_status)} · 置信度 {Math.round(e.confidence * 100)}%</small></li>)}</ul>}</div>
-        </>}
-      </section>
-    </div>
+    <header className="knowledge-heading"><h1>知识地图</h1>
+      {map && <span>{logged ? '已通过 ' : '已归类 '}{progress(map,map.total_questions)}</span>}
+      <div className="kn-switch" role="group" aria-label="地图样式">
+        <button aria-pressed={!network} onClick={() => changeView(false)}><i className="bi bi-list-ul" /> 目录</button>
+        <button aria-pressed={network} onClick={() => changeView(true)}><i className="bi bi-diagram-3" /> 图谱</button>
+      </div>
+    </header>
+    {error ? <p role="alert">{error} <button onClick={() => setRetry(retry+1)}>重试</button></p> :
+      !map ? <p>正在加载目录…</p> :
+      <div className={'km-layout' + (node ? ' km-selected' : '') + (network ? ' kn-layout' : '')}>
+        {network ? <ConceptNetwork tree={tree} path={path} onSelect={select} total={progress(map,map.total_questions)} /> :
+        <nav className="km-menu" aria-label="知识分类">
+          <button className="km-top" onClick={() => select([])}>全部分类</button>
+          <ul>{tree.roots.map(id => render(id))}</ul>
+          {!tree.roots.length && <p>暂无分类</p>}
+        </nav>}
+        <section className="km-detail">
+          {!node ? <>
+            {(key || tag) && !legacy && <p role="alert">找不到对应分类，请重新选择。 <button onClick={() => select([])}>返回全部分类</button></p>}
+            <h2>按分类练习</h2>
+            <p>{network ? '选择图中的分类，查看下级知识点和分支题单。' : '点击箭头展开子类，点击名称查看该分类及下级的全部题目。'}</p>
+            {tree.roots.map(id => {
+              const root = tree.byId.get(id);
+              return <button key={id} className="km-overview" onClick={() => select([id])}>
+                <strong>{root.name}</strong>
+                {logged && root.question_count > 0 && <progress max={root.question_count} value={root.solved_count} />}
+                <span>{progress(root)}</span>
+              </button>;
+            })}
+          </> : <>
+            <div className="km-crumb"><button onClick={() => select([])}>全部分类</button>
+              {path.map((id,i) => <span key={id}> / <button onClick={() => select(path.slice(0,i+1))}>{tree.byId.get(id).name}</button></span>)}</div>
+            <h2>{node.name} <small>{progress(node)}</small></h2>
+            {node.definition && <p>{node.definition}</p>}
+            <div className="km-mobile">
+              {!network && <button onClick={() => select(path.slice(0,-1))}>← 返回上级</button>}
+              {tree.children.get(node.id).map(id => <button key={id} onClick={() => select([...path,id])}>{tree.byId.get(id).name} ›</button>)}
+            </div>
+            <QuestionList key={JSON.stringify([key,page,difficulty,status])} {...{node,page,difficulty,status,logged}} />
+          </>}
+        </section>
+      </div>}
   </main>;
+}
+
+function QuestionList({node,page,difficulty,status,logged}) {
+  const [params,setParams] = useSearchParams();
+  const [data,setData] = useState(null);
+  const [error,setError] = useState('');
+  const [retry,setRetry] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setError('');
+    getBranchQuestions(node.key,{page,difficulty,status},abort.signal).then(result => {
+      if (abort.signal.aborted) return;
+      const safe = validPage(page,result.total,result.page_size);
+      if (safe !== page) {
+        const next = new URLSearchParams(params); next.set('page',safe);
+        setParams(next,{replace:true});
+      } else setData(result);
+    }).catch(e => { if (!abort.signal.aborted) setError(e.message); });
+    return () => abort.abort();
+  },[node.key,page,difficulty,status,params,setParams,retry]);
+  function update(name,value) {
+    const next = new URLSearchParams(params);
+    next.set('page','1');
+    if (value) next.set(name,value); else next.delete(name);
+    setParams(next);
+  }
+  return <>
+    <div className="km-filters">
+      <select aria-label="难度" value={difficulty} onChange={e => update('difficulty',e.target.value)}>
+        <option value="">全部难度</option>{['简单','中等','困难'].map(d => <option key={d}>{d}</option>)}
+      </select>
+      {logged && <select aria-label="通过状态" value={status} onChange={e => update('status',e.target.value)}>
+        <option value="all">全部状态</option><option value="solved">已通过</option><option value="unsolved">未通过</option>
+      </select>}
+      {data && <span>共 {data.total} 题</span>}
+    </div>
+    {error ? <p role="alert">{error} <button onClick={() => setRetry(retry+1)}>重试</button></p> :
+      !data ? <p>正在加载题单…</p> : !data.total ? <p>{node.question_count ? '没有符合筛选条件的题目' : '暂无公开题目'}</p> :
+      <>
+        {data.items.map(q => <Link className="km-row" key={q.id} to={'/problem/'+q.id} state={{fromMap:true}}>
+          <small title={q.question_id}>{q.question_id}</small><span>{q.title}</span>
+          <small>{q.difficulty}</small>{q.solved != null && <small className={q.solved ? 'km-solved' : ''}>{q.solved ? '已通过' : '未通过'}</small>}
+        </Link>)}
+        {data.total > data.page_size && <div className="km-pages">
+          <button disabled={page<=1} onClick={() => update('page',page-1)}>上一页</button>
+          {page} / {Math.ceil(data.total/data.page_size)}
+          <button disabled={page*data.page_size>=data.total} onClick={() => update('page',page+1)}>下一页</button>
+        </div>}
+      </>}
+  </>;
 }

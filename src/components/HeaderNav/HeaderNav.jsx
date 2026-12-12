@@ -128,7 +128,7 @@ export default function HeaderNav() {
             >
               题库
             </Nav.Link>
-            <Nav.Link as={Link} to="/graph" aria-current={location.pathname === '/graph' || location.pathname.endsWith('/graph') ? 'page' : undefined} className={`${styles.navLink} ${location.pathname === '/graph' || location.pathname.endsWith('/graph') ? styles.navLinkActive : ''}`}>知识图谱</Nav.Link>
+            <Nav.Link as={Link} to="/graph" aria-current={location.pathname === '/graph' || location.pathname.endsWith('/graph') ? 'page' : undefined} className={`${styles.navLink} ${location.pathname === '/graph' || location.pathname.endsWith('/graph') ? styles.navLinkActive : ''}`}>知识地图</Nav.Link>
           </Nav>
           {isLogin ? (
             <UserPanel

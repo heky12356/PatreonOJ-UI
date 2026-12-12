@@ -1,5 +1,6 @@
-﻿import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import ConceptPicker from '../../components/graph/ConceptPicker.jsx';
+import { useState, useEffect } from 'react';
+import { useParams } from 'react-router-dom';
 import styles from './UpdateProblem.module.css';
 import { Row, Col, Modal, Button } from 'react-bootstrap';
 import { updateProblem } from '../../api/updateProblem';
@@ -19,12 +20,16 @@ const defaultForm = {
 
 export default function UpdateProblem() {
   const { id } = useParams();
-  const navigate = useNavigate();
+  const [revision,setRevision] = useState(0);
 
   const [formData, setFormData] = useState(defaultForm);
   const [loading, setLoading] = useState(false);
-  const [initLoading, setInitLoading] = useState(false);
+  const [initLoading, setInitLoading] = useState(true);
+  const [original,setOriginal] = useState(null);
+  const [editorial,setEditorial] = useState('');
+  const [notice,setNotice] = useState('');
   const [error, setError] = useState('');
+  const [selection,setSelection] = useState();
   const [show, setShow] = useState(false);
 
   const handleClose = () => setShow(false);
@@ -32,37 +37,47 @@ export default function UpdateProblem() {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: e.target.type === 'number' ? Number(value) : value }));
     if (error) setError('');
   };
 
-  const fetchProblemData = async () => {
-    if (!id) return;
-
-    setInitLoading(true);
-    setError('');
-    try {
-      const response = await getProblemById(id);
-      const data = response?.data || {};
-      setFormData({
-        ...defaultForm,
-        ...data,
-      });
-    } catch (err) {
-      console.error('fetch problem failed:', err);
-      setError(err?.message || '获取题目数据失败，请稍后再试');
-    } finally {
-      setInitLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchProblemData();
-  }, [id]);
+    const abort = new AbortController();
+    setInitLoading(true);
+    setOriginal(null);
+    setSelection(undefined);
+    setEditorial('');
+    setNotice('');
+    setError('');
+    Promise.all([getProblemById(id), fetch('/api/question/' + id + '/concepts',{signal:abort.signal,cache:'no-store'})
+      .then(async res => {
+        if (!res.ok) throw Error('知识点回填失败，请刷新后重试');
+        const body = await res.json();
+        if (!Array.isArray(body.data)) throw Error('无法读取原有知识点');
+        return body.data;
+      })]).then(([response,ids]) => {
+        if (abort.signal.aborted) return;
+        setOriginal(ids);
+        setFormData({...defaultForm,...response.data});
+      }).catch(err => { if (!abort.signal.aborted) setError(err.message); })
+      .finally(() => { if (!abort.signal.aborted) setInitLoading(false); });
+    return () => abort.abort();
+  }, [id,revision]);
+
+  async function saveEditorial() {
+    setNotice('');
+    try {
+      const result = await fetch('/api/question/' + id + '/reference', {
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({editorial})
+      });
+      setNotice(result.ok ? '私有题解已保存' : '题解保存失败');
+    } catch {setNotice('题解保存失败');}
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (!original || initLoading) return;
     if (!formData.question_id || !formData.title || !formData.content) {
       setError('请填写必填项：题目业务ID、标题和题目内容');
       return;
@@ -72,7 +87,11 @@ export default function UpdateProblem() {
     setError('');
 
     try {
-      await updateProblem(formData, id);
+      await updateProblem({...formData,
+        concept_ids:Array.isArray(selection) ? selection : undefined,
+        auto_concepts:selection === 'auto' && formData.manual_concepts
+      }, id);
+      setRevision(n => n+1);
       handleShow();
     } catch (err) {
       console.error('update problem failed:', err);
@@ -87,7 +106,8 @@ export default function UpdateProblem() {
       <Row>
         <Col md={9}>
           <div className={styles.left}>
-            {error && <div className={styles.errorMessage}>{error}</div>}
+
+ {error && <div className={styles.errorMessage}>{error}</div>}
 
             <form onSubmit={handleSubmit}>
               <div className="row">
@@ -147,7 +167,7 @@ export default function UpdateProblem() {
                       <input
                         className="form-check-input"
                         type="checkbox"
-                        value={formData.status === 'hidden' ? 'published' : 'hidden'}
+                        value={formData.status === 'draft' ? 'published' : 'draft'}
                         checked={formData.status !== 'published'}
                         name="status"
                         onChange={handleInputChange}
@@ -175,11 +195,16 @@ export default function UpdateProblem() {
                 />
               </div>
 
+              {original && <ConceptPicker value={selection} onChange={setSelection} original={original} manual={formData.manual_concepts} tags={formData.tags} />}
+              <details className="my-3"><summary>替换私有题解</summary>
+                <textarea className="form-control my-2" value={editorial} onChange={e => setEditorial(e.target.value)} placeholder="仅管理员可见。单独保存，留空保存会清除原题解。" />
+                <button className="btn btn-outline-secondary" type="button" onClick={saveEditorial}>{editorial.trim() ? '保存题解' : '清除原题解'}</button> {notice}
+              </details>
               <div className="text-center">
                 <button
                   type="submit"
                   className={`btn ${styles.submitBtn}`}
-                  disabled={loading || initLoading}
+                  disabled={loading || initLoading || !original}
                 >
                   {loading ? '提交中...' : '更新题目'}
                 </button>
@@ -193,7 +218,7 @@ export default function UpdateProblem() {
             <div className={styles.right}>
               <div>
                 <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>标签（逗号分隔）</label>
+                  <label className={styles.formLabel}>原标签（逗号分隔）</label>
                   <input
                     type="text"
                     className={`form-control ${styles.formControl} ${styles.tagsInput}`}
@@ -257,7 +282,7 @@ export default function UpdateProblem() {
             variant="primary"
             onClick={() => {
               handleClose();
-              navigate(`/admin/updateproblem/${id}`);
+
             }}
           >
             确定

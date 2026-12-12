@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getProblem, getNewProblems } from '../../api/getproblem';
-import { getGraphTags } from '../../api/learning.js';
+import { getGlobalMap } from '../../api/learning.js';
 import { getAnnouncement, getHomeShowText } from '../../api/homeShowText';
 import useSiteSettings from '../../site/useSiteSettings.js';
 import HomeSlideshow from '../../components/HomeSlideshow/HomeSlideshow.jsx';
@@ -22,13 +22,13 @@ export default function Home() {
       const results = await Promise.allSettled([
         getProblem({ pageIdx: 1, pageSize: 1 }),
         getNewProblems({ pageIdx: 1, pageSize: 10 }),
-        getGraphTags(), getHomeShowText(), getAnnouncement(),
+        getGlobalMap(), getHomeShowText(), getAnnouncement(),
       ]);
       if (disposed) return;
       const value = (index, fallback) => results[index].status === 'fulfilled' ? results[index].value : fallback;
       setTotalProblems(value(0, null)?.totalCnt ?? null);
       setLatestProblems(value(1, null)?.result || []);
-      setTopics(value(2, [])); setHomeText(value(3, '')); setAnnouncement(value(4, ''));
+      setTopics((value(2, null)?.nodes || []).filter(n => n.question_count).sort((a,b) => b.question_count - a.question_count)); setHomeText(value(3, '')); setAnnouncement(value(4, ''));
       setUnavailable(results.some(result => result.status === 'rejected'));
       setLoading(false);
     };

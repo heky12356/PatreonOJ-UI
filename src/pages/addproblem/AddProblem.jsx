@@ -1,4 +1,5 @@
-﻿import { useState } from 'react';
+import ConceptPicker from '../../components/graph/ConceptPicker.jsx';
+import { useState } from 'react';
 import styles from './AddProblem.module.css';
 import { Row, Col, Modal, Button } from 'react-bootstrap';
 import { createProm } from '../../api/creatproblem';
@@ -8,6 +9,7 @@ const initialForm = {
   question_id: '',
   title: '',
   content: '',
+ editorial: '',
   difficulty: '简单',
   time_limit: 1000,
   memory_limit: 128,
@@ -19,13 +21,15 @@ const AddProblem = () => {
   const [formData, setFormData] = useState(initialForm);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [selection,setSelection] = useState();
   const [show, setShow] = useState(false);
+
 
   const handleClose = () => setShow(false);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: e.target.type === 'number' ? Number(value) : value }));
     if (error) setError('');
   };
 
@@ -41,7 +45,8 @@ const AddProblem = () => {
     setError('');
 
     try {
-      await createProm(formData);
+      await createProm({...formData,concept_ids:Array.isArray(selection) ? selection : undefined});
+      setSelection(undefined);
       setFormData(initialForm);
       setShow(true);
     } catch (err) {
@@ -58,6 +63,7 @@ const AddProblem = () => {
         <Col md={9}>
           <div className={styles.left}>
             <h2 className={styles.title}>创建新题目</h2>
+
             {error && <div className={styles.errorMessage}>{error}</div>}
 
             <form onSubmit={handleSubmit}>
@@ -118,7 +124,7 @@ const AddProblem = () => {
                       <input
                         className="form-check-input"
                         type="checkbox"
-                        value={formData.status === 'hidden' ? 'published' : 'hidden'}
+                        value={formData.status === 'draft' ? 'published' : 'draft'}
                         checked={formData.status !== 'published'}
                         name="status"
                         onChange={handleInputChange}
@@ -145,6 +151,8 @@ const AddProblem = () => {
                 />
               </div>
 
+              <ConceptPicker value={selection} onChange={setSelection} tags={formData.tags} />
+              <label className={styles.formLabel}>参考题解（可选，仅管理员可见）</label><textarea className="form-control" name="editorial" value={formData.editorial} onChange={handleInputChange} />
               <div className="text-center">
                 <button
                   type="submit"
@@ -162,7 +170,7 @@ const AddProblem = () => {
           <div className={styles.rightContainer}>
             <div className={styles.right}>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>标签（逗号分隔）</label>
+                <label className={styles.formLabel}>原标签（逗号分隔）</label>
                 <input
                   type="text"
                   className={`form-control ${styles.formControl} ${styles.tagsInput}`}

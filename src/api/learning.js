@@ -3,7 +3,7 @@ const API_BASE_URL = '/api';
 async function graphRequest(path, signal) {
   const response = await fetch(`${API_BASE_URL}/learning/${path}`, { signal, cache: 'no-store' });
   const body = await response.json();
-  if (!response.ok) throw new Error(body.msg || body.error || '获取知识图谱失败');
+  if (!response.ok) throw new Error(body.msg || body.error || '获取知识地图失败');
   return body.data;
 }
 export const getGraphTags = signal => graphRequest('tags', signal);
@@ -190,3 +190,15 @@ export const getQuestionGraph = async (id, { depth = 3 } = {}) => {
 
   throw lastErr || new Error('获取题目图谱失败');
 };
+
+export const getGlobalMap = signal => graphRequest('map', signal);
+export const getBranchQuestions = (key, filters, signal) =>
+  graphRequest(`map/concepts/${encodeURIComponent(key)}/questions?${new URLSearchParams({ ...filters, page_size: 20 })}`, signal);
+export const getQuestionKnowledge = (id,signal) =>
+  graphRequest(`questions/${encodeURIComponent(id)}/knowledge`,signal);
+export async function saveConcept({id, ...input}) {
+  const res = await fetch('/api/learning/concepts' + (id ? '/' + id : ''), {
+    method: id ? 'PUT' : 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(input)
+  });
+  return (await parseJson(res)).data;
+}
