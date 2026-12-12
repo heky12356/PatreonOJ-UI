@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Tabs, message } from 'antd';
 import {
-  ApartmentOutlined,
   ArrowLeftOutlined,
   CodeOutlined,
   CopyOutlined,
@@ -119,12 +118,13 @@ function ProblemPage() {
     navigate(`/problem/${question.id}/submissions`);
   };
 
-  const handleViewGraph = () => {
-    setActiveTab('description');
-    requestAnimationFrame(() => document.getElementById('knowledge')?.scrollIntoView({block:'center'}));
-  };
   useEffect(() => {
-    if (location.hash === '#knowledge' && !loading) handleViewGraph();
+    if (location.hash !== '#knowledge' || loading) return;
+    setActiveTab('description');
+    const frame = requestAnimationFrame(() => {
+      document.getElementById('knowledge')?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [location.hash, loading]);
 
   const getDifficultyClass = (diff) => {
@@ -254,12 +254,6 @@ function ProblemPage() {
               onClick={handleViewSubmissions}
             >
               <HistoryOutlined /> 提交记录
-            </button>
-            <button
-              className={`${styles.btn} ${styles['btn-outline']}`}
-              onClick={handleViewGraph}
-            >
-              <ApartmentOutlined /> 知识地图
             </button>
             <button
               className={`${styles.btn} ${styles['btn-primary']}`}
